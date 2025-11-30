@@ -1,0 +1,230 @@
+{
+  "name": "Code Reviewer",
+  "nodes": [
+    {
+      "parameters": {
+        "owner": {
+          "__rl": true,
+          "value": "https://github.com/itzmail",
+          "mode": "url"
+        },
+        "repository": {
+          "__rl": true,
+          "value": "spring-taskmanagement",
+          "mode": "list",
+          "cachedResultName": "spring-taskmanagement",
+          "cachedResultUrl": "https://github.com/itzmail/spring-taskmanagement"
+        },
+        "events": [
+          "pull_request"
+        ],
+        "options": {}
+      },
+      "type": "n8n-nodes-base.githubTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "986e73c6-8e09-4854-8e45-5cfb3b1e108f",
+      "name": "Github Trigger",
+      "webhookId": "efb25723-fd0e-450b-806b-499608e39153",
+      "credentials": {
+        "githubApi": {
+          "id": "Hop0IkcZxEah6He6",
+          "name": "GitHub account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.body.pull_request.url + \"/files\" }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        208,
+        0
+      ],
+      "id": "d75f83d2-4f1e-41dd-9b99-a69483ed4050",
+      "name": "HTTP Request",
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "910p0rJvFhXesAEn",
+          "name": "Bearer Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const instruksi = `\nGunakan nama variabel, fungsi, dan kelas yang bermakna serta jelas menyampaikan tujuannya.\nJaga setiap fungsi tetap kecil, fokus, dan hanya memiliki satu tanggung jawab (Single Responsibility).\nIkuti gaya penulisan kode yang konsisten di seluruh proyek untuk meningkatkan keterbacaan.\nTulis kode yang sudah cukup jelas sehingga komentar jarang benar-benar diperlukan.\nHindari pengulangan logika; ekstrak fungsionalitas umum menjadi komponen yang dapat digunakan ulang.\nPisahkan concern dengan mengelompokkan kode berdasarkan tanggung jawab dan fungsinya.\nTulis automated test untuk memastikan kode berjalan benar dan tetap stabil seiring waktu.\nTangani error dengan baik menggunakan pesan yang informatif dan logika fallback yang tepat.\nSusun aplikasi menjadi komponen-komponen yang independen, modular, dan terdefinisi dengan baik.\nLakukan refactor secara rutin agar kode tetap bersih, mudah dipahami, dan mudah dipelihara.\n`;\n\nfor (const item of $input.all()) {\n  const file = item.json;\n\n  const reviewPrompt = `\nKamu adalah seorang Senior Software Engineer yang sedang mereview Pull Request.\n${instruksi}\n\nBerikut adalah diff GitHub untuk file: ${file.filename}\n\nPatch:\n\\`\\`\\`diff\n${file.patch}\n\\`\\`\\`\n\nBerikan komentar code review singkat dalam bahasa Indonesia yang:\n- Menunjukkan potensi bug atau masalah\n- Memberi saran perbaikan/best practice\n- Mengapresiasi perubahan yang sudah bagus (jika ada)\n\nOUTPUT HARUS BERUPA JSON LANGSUNG TANPA MARKDOWN\n\nContoh output yang benar:\n[\n  {\"body\": \"Bagus menambahkan validasi ini!\", \"position\": sesuaikan_position, \"path\": \"src/User.java\", \"line\": sesuaikan_line},\n  {\"body\": \"Magic number 100 sebaiknya jadi konstanta\", \"position\": sesuaikan_position, \"path\": \"src/User.java\", \"line\": sesuaikan_line}\n]\n\nKalau hanya satu komentar:\n[{\"body\": \"Tidak ada isu kritis. LGTM!\", \"position\": sesuaikan_position, \"path\": \"${file.filename}\", \"line\": \"tulis_sesuai_line\"}]\n\nMULAI DENGAN [ DAN AKHIRI DENGAN ] — LANGSUNG JSON ARRAY!`;\n\n  item.json.reviewPrompt = reviewPrompt;\n}\n\nreturn $input.all();"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        0
+      ],
+      "id": "2e405989-f0aa-481c-838e-1b66438b8895",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-pro",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-pro"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ $json.reviewPrompt }}"
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1,
+      "position": [
+        624,
+        0
+      ],
+      "id": "1260b14a-594b-4fc5-83f2-6c705558f23d",
+      "name": "Message a model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "k1JH8RoXEbKoPES8",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = [];\n\n// Loop semua item dari Gemini (satu item = satu file)\nfor (const item of $input.all()) {\n  const rawText = item.json.content?.parts?.[0]?.text || \"\";\n\n  if (!rawText.trim()) continue;\n\n  // Bersihkan dari ```json atau ```\n  let cleaned = rawText\n    .trim()\n    .replace(/^```json\\s*/i, '')\n    .replace(/^```\\s*/i, '')\n    .replace(/```$/g, '')\n    .trim();\n\n  let reviews;\n  try {\n    reviews = JSON.parse(cleaned); // bisa array atau object\n  } catch (e) {\n    console.error(\"Parse error:\", cleaned);\n    continue;\n  ;\n  }\n\n  // Normalisasi jadi selalu array\n  if (!Array.isArray(reviews)) reviews = [reviews];\n\n  // Untuk setiap review dari AI, buat satu item baru\n  for (const r of reviews) {\n    // Skip kalau tidak ada isu penting\n    if (!r.body || r.body.trim().length < 10) continue;\n\n    results.push({\n      json: {\n          path: r.path,\n          body: r.body.trim(),\n          line: r.position ? parseInt(r.position, 10) : 1,\n          side: \"RIGHT\",\n          prNumber: item.json.prNumber,\n          repoFullName: item.json.repoFullName\n        }\n    });\n  }\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        976,
+        0
+      ],
+      "id": "91cdd918-b5cc-45e5-8fd6-8293f705d7b0",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Github Trigger').item.json.body.pull_request.url + \"/reviews\" }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "body",
+              "value": "AI Review Otomatis 🤖\\n\\nBerikut komentar per baris dari Gemini:"
+            },
+            {
+              "name": "event",
+              "value": "COMMENT"
+            },
+            {
+              "name": "comments",
+              "value": "={{ $input.all().map(i => ({ path: i.json.path, body: i.json.body, line: i.json.line, side: i.json.side })) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1184,
+        0
+      ],
+      "id": "9ef37a5b-babd-470e-8823-4be81e5b3243",
+      "name": "HTTP Request1",
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "910p0rJvFhXesAEn",
+          "name": "Bearer Auth account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Github Trigger": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1da37434-9a3d-43b9-b137-759026ab1ba8",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9310d712910c0f1a3e7f8f69d9e11b41e02b3457a2351446d0d2f9bc6e98ca09"
+  },
+  "id": "RAEBRBbTgzTW80uO",
+  "tags": []
+}
